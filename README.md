@@ -2,8 +2,6 @@
 
 A real-time **Intrusion Detection System (IDS)** that combines **signature-based detection** with a **machine learning classifier** trained on the [NSL-KDD](https://www.unb.ca/cic/datasets/nsl.html) dataset. Live network traffic is captured with Scapy, analyzed for known attack patterns, and classified by a Random Forest model. Detected threats are logged, geolocated, and visualized in a Flask web dashboard.
 
-**Authors:** Othmane Hachmi · Hakim Nabil · Abdelilah Yassin · Alae El Azzouzi
-
 ---
 
 ## Features
@@ -55,11 +53,6 @@ flowchart LR
 
 ### 1. Clone the repository
 
-```bash
-git clone https://github.com/YOUR_USERNAME/IDS-python-project.git
-cd IDS-python-project
-```
-
 ### 2. Create a virtual environment
 
 ```bash
@@ -76,18 +69,6 @@ pip install -r requirements.txt
 
 Geolocation is optional for core detection; without the database, alerts still work but location fields show *Unknown*.
 
-### 4. Verify ML artifacts
-
-The trained model files should already be present under `ML-Model/`:
-
-- `model_rfc.pkl` — Random Forest classifier
-- `scaler.pkl` — feature scaler
-- `label_encoder.pkl` — attack label mapping
-- `feature_columns.pkl` — column order used at training time
-
-To retrain from scratch, open and run `ML-Model/traineml.ipynb` (uses `NSL_KDD_Train.csv` and `NSL_KDD_Test.csv`).
-
----
 
 ## Usage
 
@@ -171,27 +152,4 @@ Alerts are appended to `ids_alerts.log`:
 2026-05-07 20:20:31 — 🚨 [SIGNATURE] ATTACK | Type=DoS - TCP SYN Flood | src=10.0.0.1 (City, Country) | dst=10.0.0.2 | detail=...
 2026-05-07 20:21:05 — 🚨 [ML] ATTACK | Type=DoS | src=192.168.1.5 (...) | dst=192.168.1.1 | protocol=tcp | service=http | flag=S0
 ```
-
 ---
-
-## Legal & ethical notice
-
-This project is intended for **education and authorized security testing only**.
-
-- Only capture traffic on networks you own or have **explicit permission** to monitor.
-- Running a sniffer on shared or production networks without authorization may violate local laws and policies.
-- Do not use this tool to attack systems you do not control.
-
----
-
-## License
-
-Academic / educational project. Add an explicit license (e.g. MIT) if you publish this repository publicly.
-
----
-
-## Acknowledgments
-
-- [NSL-KDD dataset](https://www.unb.ca/cic/datasets/nsl.html) — Canadian Institute for Cybersecurity, UNB
-- [Scapy](https://scapy.net/) — packet manipulation
-- [MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) — IP geolocation
