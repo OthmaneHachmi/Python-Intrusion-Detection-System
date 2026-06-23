@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IDS Alert Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #1a2332;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #3d8bfd;
+      --danger: #e85d6f;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      max-width: 100vw;
+      overflow-x: hidden;
+    }
+    body {
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 0;
+      line-height: 1.5;
+    }
+    .page {
+      max-width: min(1200px, 100%);
+      margin: 0 auto;
+      padding: 1rem clamp(0.75rem, 3vw, 1.25rem) 2rem;
+      width: 100%;
+    }
+    h1 { font-size: 1.35rem; margin: 0 0 1rem 0; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .kpi {
+      background: var(--card);
+      border-radius: 8px;
+      padding: 0.85rem;
+    }
+    .kpi span { display: block; color: var(--muted); font-size: 0.75rem; }
+    .kpi strong { font-size: 1.35rem; color: var(--accent); }
+    .charts {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .chart-box {
+      background: var(--card);
+      border-radius: 8px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .chart-box h2 { font-size: 0.9rem; margin: 0 0 0.75rem 0; color: var(--muted); font-weight: 600; flex-shrink: 0; }
+    /* Chart.js needs a fixed-height parent when maintainAspectRatio is false (prevents infinite growth). */
+    .chart-canvas-wrap {
+      position: relative;
+      height: clamp(200px, 28vw, 260px);
+      width: 100%;
+      flex: 1;
+      min-height: 200px;
+    }
+    .table-scroll {
+      max-height: min(480px, 55vh);
+      overflow: auto;
+      border-radius: 8px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .table-scroll thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      box-shadow: 0 1px 0 #2a3544;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border-radius: 8px;
+      overflow: hidden;
+      font-size: 0.8rem;
+    }
+    th, td { padding: 0.5rem 0.65rem; text-align: left; border-bottom: 1px solid #2a3544; }
+    th { background: #222d3d; color: var(--muted); font-weight: 600; }
+    tr:hover td { background: #243044; }
+    .method-ml { color: #6bcf7f; }
+    .method-sig { color: #f0a030; }
+    .section-title { font-size: 1rem; margin: 1.5rem 0 0.5rem 0; }
+  </style>
+</head>
+<body>
+  <div class="page">
+  <h1>IDS alert dashboard</h1>
+
+  <div class="kpis">
+    <div class="kpi"><span>Total alerts</span><strong id="kpi-total">{{ stats.total }}</strong></div>
+    <div class="kpi"><span>ML detections</span><strong id="kpi-ml">{{ stats.by_method.get('ML', 0) }}</strong></div>
+    <div class="kpi"><span>Signature detections</span><strong id="kpi-signature">{{ stats.by_method.get('SIGNATURE', 0) }}</strong></div>
+    <div class="kpi"><span>Categories</span><strong id="kpi-categories">{{ stats.by_category|length }}</strong></div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-box"><h2>Alerts per day</h2><div class="chart-canvas-wrap"><canvas id="chartTimeline"></canvas></div></div>
+    <div class="chart-box"><h2>By category</h2><div class="chart-canvas-wrap"><canvas id="chartCategory"></canvas></div></div>
+    <div class="chart-box"><h2>Top attack types</h2><div class="chart-canvas-wrap"><canvas id="chartAttack"></canvas></div></div>
+    <div class="chart-box"><h2>Top source IPs</h2><div class="chart-canvas-wrap"><canvas id="chartSrc"></canvas></div></div>
+  </div>
+
+  <h2 class="section-title">Detected attacks (details)</h2>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Method</th>
+          <th>Category</th>
+          <th>Type</th>
+          <th>Proto</th>
+          <th>Dport</th>
+          <th>Src IP</th>
+          <th>Dst IP</th>
+          <th>Service / Flag / Detail</th>
+        </tr>
+      </thead>
+      <tbody id="alerts-body">
+        {% for a in alerts %}
+        <tr>
+          <td>{{ a.timestamp }}</td>
+          <td class="{{ 'method-ml' if a.detection_method == 'ML' else 'method-sig' }}">{{ a.detection_method }}</td>
+          <td>{{ a.category }}</td>
+          <td>{{ a.attack_type }}</td>
+          <td>{{ a.get('protocol', '—') }}</td>
+          <td>{{ a.get('dst_port', '—') }}</td>
+          <td>{{ a.src_ip }}</td>
+          <td>{{ a.dst_ip }}</td>
+          <td>
+            {% if a.get('service') %}{{ a.service }}{% endif %}
+            {% if a.get('flag') %} / {{ a.flag }}{% endif %}
+            {% if a.get('detail') %}<br><small style="color:var(--muted)">{{ a.detail }}</small>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+        {% if not alerts %}
+        <tr><td colspan="9" style="text-align:center;color:var(--muted)">No alerts in log yet. Run the sniffer to generate ids_alerts.log.</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  </div>
+
+  <script>
+    Chart.defaults.color = '#8b9cb3';
+    Chart.defaults.borderColor = '#2a3544';
+
+    const timelineLabels = {{ stats.timeline_labels | tojson }};
+    const timelineCounts = {{ stats.timeline_counts | tojson }};
+    const catLabels = {{ chart_category_labels | tojson }};
+    const catData = {{ chart_category_values | tojson }};
+    const atkLabels = {{ chart_attack_labels | tojson }};
+    const atkData = {{ chart_attack_values | tojson }};
+    const srcLabels = {{ chart_src_labels | tojson }};
+    const srcData = {{ chart_src_values | tojson }};
+
+    const timelineChart = new Chart(document.getElementById('chartTimeline'), {
+      type: 'line',
+      data: {
+        labels: timelineLabels,
+        datasets: [{
+          label: 'Alerts',
+          data: timelineCounts,
+          borderColor: '#3d8bfd',
+          backgroundColor: 'rgba(61, 139, 253, 0.15)',
+          fill: true,
+          tension: 0.2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { x: { ticks: { maxRotation: 45 } } }
+      }
+    });
+
+    const categoryChart = new Chart(document.getElementById('chartCategory'), {
+      type: 'doughnut',
+      data: {
+        labels: catLabels,
+        datasets: [{
+          data: catData,
+          backgroundColor: ['#3d8bfd', '#e85d6f', '#6bcf7f', '#f0a030', '#a78bfa', '#22d3ee', '#fb7185']
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    const attackChart = new Chart(document.getElementById('chartAttack'), {
+      type: 'bar',
+      data: {
+        labels: atkLabels,
+        datasets: [{
+          label: 'Count',
+          data: atkData,
+          backgroundColor: '#3d8bfd'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        indexAxis: 'y',
+        plugins: { legend: { display: false } }
+      }
+    });
+
+    const srcChart = new Chart(document.getElementById('chartSrc'), {
+      type: 'bar',
+      data: {
+        labels: srcLabels,
+        datasets: [{
+          label: 'Count',
+          data: srcData,
+          backgroundColor: '#6bcf7f'
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        indexAxis: 'y',
+        plugins: { legend: { display: false } }
+      }
+    });
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    function renderRow(a) {
+      const methodClass = a.detection_method === 'ML' ? 'method-ml' : 'method-sig';
+      const service = a.service ? escapeHtml(a.service) : '';
+      const flag = a.flag ? ` / ${escapeHtml(a.flag)}` : '';
+      const detail = a.detail
+        ? `<br><small style="color:var(--muted)">${escapeHtml(a.detail)}</small>`
+        : '';
+      return `
+        <tr>
+          <td>${escapeHtml(a.timestamp)}</td>
+          <td class="${methodClass}">${escapeHtml(a.detection_method)}</td>
+          <td>${escapeHtml(a.category)}</td>
+          <td>${escapeHtml(a.attack_type)}</td>
+          <td>${escapeHtml(a.protocol ?? '—')}</td>
+          <td>${escapeHtml(a.dst_port ?? '—')}</td>
+          <td>${escapeHtml(a.src_ip)}</td>
+          <td>${escapeHtml(a.dst_ip)}</td>
+          <td>${service}${flag}${detail}</td>
+        </tr>
+      `;
+    }
+
+    function updateChart(chart, labels, data) {
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = data;
+      chart.update('none');
+    }
+
+    function updateDashboard(payload) {
+      const stats = payload.stats || {};
+      const byMethod = stats.by_method || {};
+      const byCategory = stats.by_category || {};
+
+      document.getElementById('kpi-total').textContent = stats.total ?? 0;
+      document.getElementById('kpi-ml').textContent = byMethod.ML ?? 0;
+      document.getElementById('kpi-signature').textContent = byMethod.SIGNATURE ?? 0;
+      document.getElementById('kpi-categories').textContent = Object.keys(byCategory).length;
+
+      updateChart(timelineChart, stats.timeline_labels || [], stats.timeline_counts || []);
+      updateChart(categoryChart, payload.chart_category_labels || [], payload.chart_category_values || []);
+      updateChart(attackChart, payload.chart_attack_labels || [], payload.chart_attack_values || []);
+      updateChart(srcChart, payload.chart_src_labels || [], payload.chart_src_values || []);
+
+      const body = document.getElementById('alerts-body');
+      const alerts = payload.alerts || [];
+      if (!alerts.length) {
+        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted)">No alerts in log yet. Run the sniffer to generate ids_alerts.log.</td></tr>';
+      } else {
+        body.innerHTML = alerts.map(renderRow).join('');
+      }
+    }
+
+    async function fetchSnapshot() {
+      try {
+        const response = await fetch('/api/snapshot', { cache: 'no-store' });
+        if (!response.ok) return;
+        const payload = await response.json();
+        updateDashboard(payload);
+      } catch (err) {
+        // Keep UI stable if polling fails temporarily.
+      }
+    }
+
+    (function startLiveUpdates() {
+      const sec = {{ refresh_seconds | int }};
+      if (sec > 0) {
+        window.setInterval(fetchSnapshot, sec * 1000);
+      }
+    })();
+  </script>
+</body>
+</html>

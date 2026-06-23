@@ -1,0 +1,19 @@
+# IDS Python Project - Requirements
+# Install with: pip install -r requirements.txt
+
+# Network packet capture
+scapy==2.7.0
+
+# Machine Learning
+scikit-learn==1.8.0
+joblib==1.5.3
+
+# Data processing
+pandas==3.0.2
+numpy==2.4.4
+
+# Geolocation
+geoip2==5.2.0
+
+# Web dashboard
+flask>=3.0.0
